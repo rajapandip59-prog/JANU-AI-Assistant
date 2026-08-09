@@ -27,6 +27,9 @@ class Intent(str, Enum):
     SEARCH        = "SEARCH"
     SELF_INFO     = "SELF_INFO"
     SHUTDOWN      = "SHUTDOWN"
+    ADMIN_OPEN_DBSQ = "ADMIN_OPEN_DBSQ"
+    ADMIN_OPEN_DBE  = "ADMIN_OPEN_DBSQ"
+    RAG_QUERY     = "RAG_QUERY"
     MEMORY_STORE  = "MEMORY_STORE"
     MEMORY_RECALL = "MEMORY_RECALL"
     SYSTEM_OPEN   = "SYSTEM_OPEN"
@@ -46,6 +49,13 @@ class DetectedIntent:
 # ------------------------------------------------------------------ #
 
 _KEYWORDS = {
+    Intent.ADMIN_OPEN_DBSQ: [
+        "janu admin open dbsq", "admin open dbsq", "open dbsq", "admin dbsq",
+        "open sqlite", "janu admin open sqlite", "janu admin open dbe", "admin open dbe",
+    ],
+    Intent.RAG_QUERY: [
+        "document", "doc info", "guide", "pdf", "file info", "knowledge doc", "rag",
+    ],
     Intent.SHUTDOWN: [
         "janu shutdown", "janu stop", "janu close", "janu off",
         "janu bye", "janu exit", "janu quit", "shutdown janu",
@@ -187,6 +197,7 @@ class IntentDetector:
 
         # Walk intent priority order
         priority = [
+            Intent.ADMIN_OPEN_DBSQ,
             Intent.SHUTDOWN,
             Intent.MEMORY_STORE,   # check before KNOWLEDGE ("ithu yen" must win)
             Intent.MEMORY_RECALL,  # check before KNOWLEDGE ("yen X yenna" must win)

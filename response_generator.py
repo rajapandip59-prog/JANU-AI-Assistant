@@ -40,7 +40,10 @@ class ResponseGenerator:
             Intent.SYSTEM_OPEN:   self._system_open,
             Intent.FILE_SEARCH:   self._file_search,
             Intent.SELF_INFO:     self._self_info,
-            Intent.SHUTDOWN:      self._shutdown,
+            Intent.SHUTDOWN:        self._shutdown,
+            Intent.ADMIN_OPEN_DBSQ: self._admin_open_dbe,
+            Intent.ADMIN_OPEN_DBE:  self._admin_open_dbe,
+            Intent.RAG_QUERY:       self._rag_query,
             Intent.MEMORY_STORE:  self._memory_store,
             Intent.MEMORY_RECALL: self._memory_recall,
             Intent.UNKNOWN:       self._unknown,
@@ -141,6 +144,16 @@ class ResponseGenerator:
             "மன்னிக்கவும்! எனக்கு பதில் தெரியவில்லை 😔\n"
             "வேறேதாவது கேளுங்கள்!"
         )
+
+    def _admin_open_dbe(self, answer: str, _) -> str:
+        if answer:
+            return answer
+        return "Boss confirmation code"
+
+    def _rag_query(self, answer: str, _) -> str:
+        if not answer:
+            return "மன்னிக்கவும், document-களில் இதற்கான தகவல் கிடைக்கவில்லை 😔"
+        return answer
 
     # ------------------------------------------------------------------ #
     #  Error Response                                                      #

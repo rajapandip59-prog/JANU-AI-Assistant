@@ -1,0 +1,17 @@
+=== JANU AI Assistant - Knowledge Document ===
+
+Project Name: JANU AI Assistant
+Developer & Creator: Raja Pandi
+Voice Trigger: "Oi Janu"
+Admin Command: "janu admin open DBSQ" (Confirmation Code: RP369)
+
+Overview:
+JANU AI is an intelligent voice assistant built with Python and PyQt5. It supports Tamil and English queries, voice recognition (STT), text-to-speech (TTS), task management, reminders, local memory storage, SQLite Q&A search, web searching, system commands, and document RAG (Retrieval-Augmented Generation).
+
+Features:
+1. Voice Command & Wake Word Detection ("Oi Janu").
+2. High-Performance SQLite Q&A Search from database/janu_qa.db.
+3. System Open (Apps like Notepad, Chrome, Calculator).
+4. Memory Storage: Remember notes like "phone number", "birthdays", "friend names".
+5. Admin DBSQ Mode: Access SQLite database file securely with confirmation code RP369.
+6. Document RAG Engine: Answers questions from documents in knowledge_docs folder.

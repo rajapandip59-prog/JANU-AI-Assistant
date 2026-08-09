@@ -1,37 +1,48 @@
 """
 futuristic_ui.py — JANU AI Desktop UI (Futuristic Theme)
-A futuristic, dark-themed PyQt5 chat interface with glowing effects,
-animated backgrounds, and a dynamic AI avatar.
+Features a dark aesthetic, animated 4-point sparkling star avatar,
+glassmorphic floating input capsule, quick suggestion chips, and futuristic glowing indicators.
 """
 
 import sys
+import os
 import threading
 import math
 import random
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QScrollArea, QLabel, QFrame, QSizePolicy,
-    QSystemTrayIcon, QMenu, QAction, QLineEdit
+    QSystemTrayIcon, QMenu, QAction, QLineEdit, QGraphicsDropShadowEffect
 )
 from PyQt5.QtCore import Qt, QTimer, QSize, pyqtSignal, QObject, QPointF
 from PyQt5.QtGui import (
     QFont, QColor, QPalette, QIcon, QPixmap, QPainter, QBrush, QPen,
-    QLinearGradient, QPainterPath
+    QLinearGradient, QRadialGradient, QPainterPath
 )
 
 # ------------------------------------------------------------------ #
-#  Constants & Configuration                                         #
+#  Design System & Palette                                           #
 # ------------------------------------------------------------------ #
 
-FONT_PRIMARY = "Roboto"
-FONT_BOLD = "Roboto"
-COLOR_BACKGROUND = QColor("#0D0B1A")
-COLOR_PRIMARY = QColor("#8A2BE2")
-COLOR_ACCENT = QColor("#00BFFF")
-COLOR_TEXT = QColor("#E0E0E0")
-COLOR_BUBBLE_USER = QColor("#8A2BE2")
-COLOR_BUBBLE_JANU = QColor("#1C1A2E")
-COLOR_BORDER = QColor("#2A283E")
+FONT_PRIMARY = "Segoe UI"
+FONT_BOLD = "Segoe UI Semibold"
+
+COLOR_BG_DARK       = QColor("#0E0E11")  # Deep Space Dark
+COLOR_SURFACE_DARK  = QColor("#1E1F24")  # Card Surface
+COLOR_SURFACE_HOVER = QColor("#2A2B32")
+COLOR_BORDER        = QColor("#33353D")
+COLOR_TEXT_MAIN     = QColor("#E3E3E3")
+COLOR_TEXT_MUTED    = QColor("#9AA0A6")
+
+# Vibrant Gradients
+COLOR_GLOW_BLUE   = QColor("#4285F4")
+COLOR_GLOW_PURPLE = QColor("#9B51E0")
+COLOR_GLOW_CYAN   = QColor("#00E5FF")
+COLOR_GLOW_PINK   = QColor("#E8710A")
+
+COLOR_USER_BUBBLE   = QColor("#282A36")
+COLOR_JANU_BUBBLE   = QColor("#18191D")
+
 
 # ------------------------------------------------------------------ #
 #  Signal Bridge                                                     #
@@ -41,6 +52,74 @@ class Signals(QObject):
     add_message   = pyqtSignal(str, str)
     set_status    = pyqtSignal(str)
     set_listening = pyqtSignal(bool)
+
+
+# ------------------------------------------------------------------ #
+#  Animated ✦ Star Avatar Widget                                     #
+# ------------------------------------------------------------------ #
+
+class JanuStarAvatar(QWidget):
+    """Animated 4-point sparkling star logo."""
+
+    def __init__(self, size: int = 40):
+        super().__init__()
+        self.setFixedSize(size, size)
+        self._angle = 0.0
+        self._pulse = 0.0
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._animate)
+        self._timer.start(30)  # ~33 FPS
+
+    def _animate(self):
+        self._angle = (self._angle + 2.5) % 360
+        self._pulse = (math.sin(math.radians(self._angle * 2)) + 1.0) / 2.0  # 0..1
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        w, h = self.width(), self.height()
+        cx, cy = w / 2.0, h / 2.0
+        r = min(w, h) / 2.0 - 2.0
+
+        # Outer Radial Aura Glow
+        glow_r = r * (0.85 + 0.15 * self._pulse)
+        radial = QRadialGradient(cx, cy, glow_r)
+        radial.setColorAt(0.0, QColor(66, 133, 244, 140))
+        radial.setColorAt(0.5, QColor(155, 81, 224, 80))
+        radial.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.setBrush(QBrush(radial))
+        painter.setPen(Qt.NoPen)
+        painter.drawEllipse(QPointF(cx, cy), glow_r, glow_r)
+
+        # Draw 4-point Star Path
+        star_path = QPainterPath()
+        star_r = r * 0.75
+        inner_r = star_r * 0.22
+
+        for i in range(8):
+            angle_rad = math.radians(i * 45 - 90)
+            cur_r = star_r if i % 2 == 0 else inner_r
+            x = cx + cur_r * math.cos(angle_rad)
+            y = cy + cur_r * math.sin(angle_rad)
+            if i == 0:
+                star_path.moveTo(x, y)
+            else:
+                star_path.lineTo(x, y)
+        star_path.closeSubpath()
+
+        # Multi-color Linear Gradient
+        grad = QLinearGradient(cx - star_r, cy - star_r, cx + star_r, cy + star_r)
+        grad.setColorAt(0.0, COLOR_GLOW_CYAN)
+        grad.setColorAt(0.4, COLOR_GLOW_BLUE)
+        grad.setColorAt(0.8, COLOR_GLOW_PURPLE)
+        grad.setColorAt(1.0, COLOR_GLOW_PINK)
+
+        painter.setBrush(QBrush(grad))
+        painter.setPen(Qt.NoPen)
+        painter.drawPath(star_path)
+
 
 # ------------------------------------------------------------------ #
 #  Chat Bubble Widget                                                #
@@ -52,30 +131,44 @@ class ChatBubble(QFrame):
         is_user = (role == "user")
 
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(20, 8, 20, 8)
+        outer.setContentsMargins(16, 6, 16, 6)
         outer.setSpacing(12)
 
         if not is_user:
-            avatar = JarvisWidget()
+            avatar = JanuStarAvatar(size=36)
             outer.addWidget(avatar, alignment=Qt.AlignTop)
 
-        label = QLabel(text)
+        # Content container
+        content_box = QVBoxLayout()
+        content_box.setSpacing(4)
+
+        if not is_user:
+            sender_name = QLabel("JANU ✦")
+            sender_name.setFont(QFont(FONT_BOLD, 10))
+            sender_name.setStyleSheet("color: #4285F4; font-weight: bold;")
+            content_box.addWidget(sender_name)
+
+        label = QLabel()
         label.setWordWrap(True)
         label.setTextFormat(Qt.RichText)
-        label.setText(text.replace("\n", "<br>"))
+        label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.LinksAccessibleByMouse)
+
+        # Format message content with clean HTML spacing
+        formatted_html = text.replace("\n", "<br>")
+        label.setText(formatted_html)
         label.setFont(QFont(FONT_PRIMARY, 11))
         label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        label.setMaximumWidth(580)
+        label.setMaximumWidth(590)
 
         if is_user:
             label.setStyleSheet(f"""
                 QLabel {{
-                    background: {COLOR_BUBBLE_USER.name()};
-                    color: white;
+                    background-color: {COLOR_USER_BUBBLE.name()};
+                    color: {COLOR_TEXT_MAIN.name()};
                     border-radius: 18px;
-                    border-bottom-right-radius: 4px;
-                    padding: 14px 20px;
-                    border: 1px solid {COLOR_PRIMARY.darker(120).name()};
+                    border-top-right-radius: 4px;
+                    padding: 12px 18px;
+                    border: 1px solid #3E4252;
                 }}
             """)
             outer.addStretch()
@@ -83,100 +176,48 @@ class ChatBubble(QFrame):
         else:
             label.setStyleSheet(f"""
                 QLabel {{
-                    background: {COLOR_BUBBLE_JANU.name()};
-                    color: {COLOR_TEXT.name()};
+                    background-color: {COLOR_JANU_BUBBLE.name()};
+                    color: {COLOR_TEXT_MAIN.name()};
                     border-radius: 18px;
-                    border-bottom-left-radius: 4px;
-                    padding: 14px 20px;
+                    border-top-left-radius: 4px;
+                    padding: 12px 18px;
                     border: 1px solid {COLOR_BORDER.name()};
                 }}
             """)
-            outer.addWidget(label)
+            content_box.addWidget(label)
+            outer.addLayout(content_box)
             outer.addStretch()
 
-# ------------------------------------------------------------------ #
-#  Listening Indicator                                               #
-# ------------------------------------------------------------------ #
-
-class ListeningDot(QLabel):
-    def __init__(self):
-        super().__init__("● ● ●")
-        self.setFont(QFont(FONT_BOLD, 16))
-        self.setAlignment(Qt.AlignCenter)
-        self._phase = 0
-        self._timer = QTimer()
-        self._timer.timeout.connect(self._pulse)
-        self.setVisible(False)
-
-    def start(self):
-        self.setVisible(True)
-        self._timer.start(300)
-
-    def stop(self):
-        self._timer.stop()
-        self.setVisible(False)
-
-    def _pulse(self):
-        colors = [COLOR_PRIMARY.lighter(120), COLOR_ACCENT, COLOR_PRIMARY.lighter(140)]
-        self._phase = (self._phase + 1) % 3
-        c = colors[self._phase]
-        self.setStyleSheet(f"color: {c.name()};")
 
 # ------------------------------------------------------------------ #
-#  AI Animation Widget (Futuristic)                                  #
+#  Quick Action Suggestion Chips                                     #
 # ------------------------------------------------------------------ #
 
-class JarvisWidget(QWidget):
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(44, 44)
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self.update)
-        self._angle = 0
-        self.start()
+class SuggestionChip(QPushButton):
+    def __init__(self, icon_str: str, label_str: str, click_cb):
+        super().__init__(f"{icon_str}  {label_str}")
+        self.click_cb = click_cb
+        self.setFont(QFont(FONT_PRIMARY, 10))
+        self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {COLOR_SURFACE_DARK.name()};
+                color: {COLOR_TEXT_MAIN.name()};
+                border: 1px solid {COLOR_BORDER.name()};
+                border-radius: 16px;
+                padding: 8px 16px;
+            }}
+            QPushButton:hover {{
+                background-color: {COLOR_SURFACE_HOVER.name()};
+                border: 1px solid {COLOR_GLOW_BLUE.name()};
+                color: #FFFFFF;
+            }}
+        """)
+        self.clicked.connect(lambda: self.click_cb(label_str))
 
-    def start(self):
-        self._timer.start(25) # ~40 FPS
-
-    def stop(self):
-        self._timer.stop()
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        
-        center_x, center_y = self.width() / 2, self.height() / 2
-        radius = min(center_x, center_y) - 3
-
-        painter.translate(center_x, center_y)
-        
-        # Inner pulsing core
-        pulse_val = (math.sin(self._angle * 0.05) + 1) / 2 # 0-1 sine wave
-        core_radius = radius * (0.4 + pulse_val * 0.3)
-        grad = QLinearGradient(0, -core_radius, 0, core_radius)
-        grad.setColorAt(0, COLOR_ACCENT.lighter(150))
-        grad.setColorAt(1, COLOR_ACCENT)
-        painter.setBrush(QBrush(grad))
-        painter.setPen(Qt.NoPen)
-        painter.drawEllipse(QPointF(0, 0), core_radius, core_radius)
-
-        # Rotating outer arcs
-        painter.rotate(self._angle)
-        for i in range(6):
-            painter.rotate(i * 60)
-            pen = QPen(COLOR_PRIMARY.lighter(120), 2)
-            pen.setCapStyle(Qt.RoundCap)
-            painter.setPen(pen)
-            arc_length = 16 * 15 # 15 degrees
-            painter.drawArc(
-                int(-radius), int(-radius), int(radius * 2), int(radius * 2),
-                0, arc_length
-            )
-        
-        self._angle = (self._angle + 2) % 360
 
 # ------------------------------------------------------------------ #
-#  Main Window                                                       #
+#  Main Window — Futuristic UI Layout                                #
 # ------------------------------------------------------------------ #
 
 class JanuWindow(QMainWindow):
@@ -186,58 +227,22 @@ class JanuWindow(QMainWindow):
         self.on_mic_toggle = on_mic_toggle
         self.on_text_send  = on_text_send
         self._mic_active   = False
-        self._grid_offset = 0
 
         self._setup_window()
         self._setup_ui()
         self._connect_signals()
         self._setup_tray()
-        self._add_welcome_message()
-
-        #self._bg_timer = QTimer(self)
-        #self._bg_timer.timeout.connect(self._animate_background)
-        #self._bg_timer.start(40) # ~25 FPS
-        
-    def _animate_background(self):
-        self._grid_offset = (self._grid_offset + 0.5) % 60
-        self.centralWidget().update()
-
-    #def paintEvent(self, event):
-    #    painter = QPainter(self)
-    #    painter.setRenderHint(QPainter.Antialiasing)
-    #    
-    #    # Background Gradient
-    #    grad = QLinearGradient(0, 0, 0, self.height())
-    #    grad.setColorAt(0, COLOR_BACKGROUND.darker(150))
-    #    grad.setColorAt(1, COLOR_BACKGROUND)
-    #    painter.fillRect(self.rect(), grad)
-
-    #    # Animated Grid
-    #    pen = QPen(COLOR_BORDER.lighter(110))
-    #    pen.setWidth(1)
-    #    painter.setPen(pen)
-    #    
-    #    spacing = 60
-    #    for i in range(int(self.width() / spacing) + 1):
-    #        x = i * spacing
-    #        painter.drawLine(x, 0, x, self.height())
-    #    for i in range(int(self.height() / spacing) + 1):
-    #        y = i * spacing + (self._grid_offset - spacing)
-    #        painter.drawLine(0, y, self.width(), y)
-
+        self._add_welcome_banner()
 
     def _setup_window(self):
-        self.setWindowTitle("JANU AI /// Futuristic Edition")
-        self.setMinimumSize(720, 760)
-        self.resize(780, 850)
-        
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setWindowFlags(self.windowFlags() | Qt.FramelessWindowHint)
+        self.setWindowTitle("JANU AI /// Futuristic Assistant")
+        self.setMinimumSize(780, 800)
+        self.resize(840, 900)
 
         self.setStyleSheet(f"""
             QMainWindow, QWidget {{
-                background-color: transparent;
-                color: {COLOR_TEXT.name()};
+                background-color: {COLOR_BG_DARK.name()};
+                color: {COLOR_TEXT_MAIN.name()};
                 font-family: "{FONT_PRIMARY}", sans-serif;
             }}
             QScrollArea {{ border: none; background: transparent; }}
@@ -245,54 +250,88 @@ class JanuWindow(QMainWindow):
                 background: transparent; width: 6px; margin: 0;
             }}
             QScrollBar::handle:vertical {{
-                background: {COLOR_BORDER.name()};
+                background: #2B2C33;
                 min-height: 25px; border-radius: 3px;
             }}
-            QScrollBar::handle:vertical:hover {{ background: {COLOR_PRIMARY.name()}; }}
+            QScrollBar::handle:vertical:hover {{ background: {COLOR_GLOW_BLUE.name()}; }}
             QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
         """)
 
     def _setup_ui(self):
-        # We need a container widget for the background painting to work correctly
-        container = QWidget()
-        container.setAutoFillBackground(False)
-        self.setCentralWidget(container)
-        
-        root = QVBoxLayout(container)
-        root.setSpacing(0)
-        root.setContentsMargins(1, 1, 1, 1) # Thin border
+        central = QWidget()
+        self.setCentralWidget(central)
 
-        # --- Custom Title Bar ---
-        title_bar = QFrame()
-        title_bar.setFixedHeight(48)
-        title_bar.setStyleSheet(f"background: {COLOR_BACKGROUND.darker(120).name()};")
-        title_layout = QHBoxLayout(title_bar)
-        
-        title_label = QLabel("  🚀 JANU A.I.")
-        title_label.setFont(QFont(FONT_BOLD, 16, QFont.Bold))
-        title_label.setStyleSheet(f"color: {COLOR_PRIMARY.lighter(120).name()};")
-        
+        main_layout = QVBoxLayout(central)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
+        # --- Glassmorphic Header Bar ---
+        header = QFrame()
+        header.setFixedHeight(64)
+        header.setStyleSheet(f"""
+            QFrame {{
+                background-color: #141518;
+                border-bottom: 1px solid {COLOR_BORDER.name()};
+            }}
+        """)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(20, 0, 20, 0)
+
+        logo_avatar = JanuStarAvatar(size=36)
+
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+        title_box.setAlignment(Qt.AlignVCenter)
+
+        app_title = QLabel("JANU AI ✦ Futuristic Voice Assistant")
+        app_title.setFont(QFont(FONT_BOLD, 13))
+        app_title.setStyleSheet("color: #FFFFFF; font-weight: bold;")
+
         self.status_label = QLabel("● Ready")
-        self.status_label.setFont(QFont(FONT_PRIMARY, 10))
-        self.status_label.setStyleSheet(f"color: {COLOR_ACCENT.name()};")
+        self.status_label.setFont(QFont(FONT_PRIMARY, 9))
+        self.status_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED.name()};")
 
-        close_btn = QPushButton("✕")
-        close_btn.setFixedSize(48, 48)
-        close_btn.clicked.connect(self.close)
-        close_btn.setStyleSheet("QPushButton { border: none; font-size: 20px; } QPushButton:hover { background: #E81123; }")
+        title_box.addWidget(app_title)
+        title_box.addWidget(self.status_label)
 
-        title_layout.addWidget(title_label)
-        title_layout.addStretch()
-        title_layout.addWidget(self.status_label)
-        title_layout.addSpacing(20)
-        title_layout.addWidget(close_btn)
-        root.addWidget(title_bar)
-        
-        self.title_bar = title_bar
-        self._mouse_pressed = False
-        self._drag_pos = None
+        header_layout.addWidget(logo_avatar)
+        header_layout.addSpacing(10)
+        header_layout.addLayout(title_box)
+        header_layout.addStretch()
 
-        # --- Chat area ---
+        # Voice Indicator Badge
+        self.voice_badge = QLabel("🎙️ Voice Active")
+        self.voice_badge.setFont(QFont(FONT_PRIMARY, 9))
+        self.voice_badge.setStyleSheet("""
+            background: #1A342B; color: #00E676; border-radius: 12px;
+            padding: 4px 12px; border: 1px solid #00C853;
+        """)
+        self.voice_badge.setVisible(False)
+        header_layout.addWidget(self.voice_badge)
+
+        main_layout.addWidget(header)
+
+        # --- Quick Action Suggestion Chips Container ---
+        chips_frame = QFrame()
+        chips_frame.setStyleSheet("background: transparent; border: none;")
+        chips_layout = QHBoxLayout(chips_frame)
+        chips_layout.setContentsMargins(20, 12, 20, 4)
+        chips_layout.setSpacing(10)
+
+        chips_data = [
+            ("📄", "Document RAG", self._on_chip_click),
+            ("🔒", "Personal Memory", self._on_chip_click),
+            ("💻", "System Commands", self._on_chip_click),
+            ("❓", "janu yaru", self._on_chip_click),
+        ]
+        for icon_s, label_s, cb in chips_data:
+            chip_btn = SuggestionChip(icon_s, label_s, cb)
+            chips_layout.addWidget(chip_btn)
+        chips_layout.addStretch()
+
+        main_layout.addWidget(chips_frame)
+
+        # --- Scrollable Chat Area ---
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -300,85 +339,94 @@ class JanuWindow(QMainWindow):
         self.chat_container = QWidget()
         self.chat_layout = QVBoxLayout(self.chat_container)
         self.chat_layout.setSpacing(16)
-        self.chat_layout.setContentsMargins(12, 12, 12, 12)
+        self.chat_layout.setContentsMargins(16, 12, 16, 16)
         self.chat_layout.addStretch()
-        self.scroll_area.setWidget(self.chat_container)
-        root.addWidget(self.scroll_area)
 
-        # --- Input row ---
-        input_frame = QFrame()
-        input_frame.setFixedHeight(75)
-        input_frame.setStyleSheet(f"""
+        self.scroll_area.setWidget(self.chat_container)
+        main_layout.addWidget(self.scroll_area)
+
+        # --- Capsule Floating Input Box ---
+        input_container = QFrame()
+        input_container.setFixedHeight(90)
+        input_container.setStyleSheet("background: transparent; border: none;")
+
+        input_outer = QHBoxLayout(input_container)
+        input_outer.setContentsMargins(20, 8, 20, 20)
+
+        # Glowing Capsule Frame
+        capsule_frame = QFrame()
+        capsule_frame.setFixedHeight(56)
+        capsule_frame.setStyleSheet(f"""
             QFrame {{
-                background: {COLOR_BACKGROUND.darker(120).name()};
-                border-top: 1px solid {COLOR_BORDER.name()};
+                background-color: {COLOR_SURFACE_DARK.name()};
+                border: 1px solid {COLOR_BORDER.name()};
+                border-radius: 28px;
+            }}
+            QFrame:hover {{
+                border: 1px solid {COLOR_GLOW_BLUE.name()};
             }}
         """)
-        input_layout = QHBoxLayout(input_frame)
-        input_layout.setContentsMargins(16, 0, 16, 0)
-        input_layout.setSpacing(12)
 
+        capsule_layout = QHBoxLayout(capsule_frame)
+        capsule_layout.setContentsMargins(16, 0, 8, 0)
+        capsule_layout.setSpacing(10)
+
+        # Text Input Field
         self.text_input = QLineEdit()
-        self.text_input.setPlaceholderText("Transmit message...")
+        self.text_input.setPlaceholderText("Ask JANU anything or enter voice command...")
         self.text_input.setFont(QFont(FONT_PRIMARY, 11))
-        self.text_input.setFixedHeight(46)
         self.text_input.setStyleSheet(f"""
             QLineEdit {{
-                background: {COLOR_BUBBLE_JANU.name()};
-                color: {COLOR_TEXT.name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: 23px;
-                padding: 0 22px;
-            }}
-            QLineEdit:focus {{
-                border: 1px solid {COLOR_PRIMARY.name()};
+                background: transparent;
+                color: {COLOR_TEXT_MAIN.name()};
+                border: none;
             }}
         """)
         self.text_input.returnPressed.connect(self._on_send_text)
 
-        send_btn = QPushButton("➤")
-        send_btn.setFixedSize(46, 46)
-        send_btn.setFont(QFont(FONT_BOLD, 16))
-        send_btn.setCursor(Qt.PointingHandCursor)
-        send_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {COLOR_PRIMARY.name()};
-                color: white;
-                border-radius: 23px;
-            }}
-            QPushButton:hover {{ background: {COLOR_PRIMARY.lighter(110).name()}; }}
-            QPushButton:pressed {{ background: {COLOR_PRIMARY.darker(110).name()}; }}
-        """)
-        send_btn.clicked.connect(self._on_send_text)
-
+        # Mic Toggle Button
         self.mic_btn = QPushButton("🎙")
-        self.mic_btn.setFixedSize(46, 46)
-        self.mic_btn.setFont(QFont(FONT_PRIMARY, 18))
+        self.mic_btn.setFixedSize(40, 40)
+        self.mic_btn.setFont(QFont(FONT_PRIMARY, 16))
         self.mic_btn.setCursor(Qt.PointingHandCursor)
-        self.mic_btn.setToolTip("Toggle Voice Input")
+        self.mic_btn.setToolTip("Toggle Voice Input ('Oi Janu')")
         self.mic_btn.setStyleSheet(self._mic_style(False))
         self.mic_btn.clicked.connect(self._on_mic_click)
 
-        input_layout.addWidget(self.text_input)
-        input_layout.addWidget(send_btn)
-        input_layout.addWidget(self.mic_btn)
-        root.addWidget(input_frame)
+        # Send Button
+        send_btn = QPushButton("✦")
+        send_btn.setFixedSize(40, 40)
+        send_btn.setFont(QFont(FONT_BOLD, 18))
+        send_btn.setCursor(Qt.PointingHandCursor)
+        send_btn.setToolTip("Send Message")
+        send_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                            stop:0 {COLOR_GLOW_BLUE.name()}, stop:1 {COLOR_GLOW_PURPLE.name()});
+                color: white;
+                border-radius: 20px;
+                border: none;
+            }}
+            QPushButton:hover {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                            stop:0 {COLOR_GLOW_CYAN.name()}, stop:1 {COLOR_GLOW_BLUE.name()});
+            }}
+            QPushButton:pressed {{
+                background: {COLOR_GLOW_BLUE.darker(120).name()};
+            }}
+        """)
+        send_btn.clicked.connect(self._on_send_text)
 
-    # ... (mouse events for window dragging) ...
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and self.title_bar.geometry().contains(event.pos()):
-            self._mouse_pressed = True
-            self._drag_pos = event.globalPos() - self.pos()
-            event.accept()
+        capsule_layout.addWidget(self.text_input)
+        capsule_layout.addWidget(self.mic_btn)
+        capsule_layout.addWidget(send_btn)
 
-    def mouseMoveEvent(self, event):
-        if self._mouse_pressed:
-            self.move(event.globalPos() - self._drag_pos)
-            event.accept()
+        input_outer.addWidget(capsule_frame)
+        main_layout.addWidget(input_container)
 
-    def mouseReleaseEvent(self, event):
-        self._mouse_pressed = False
-        self._drag_pos = None
+    # ------------------------------------------------------------------ #
+    #  Signal Connectors & Handlers                                     #
+    # ------------------------------------------------------------------ #
 
     def _connect_signals(self):
         self.signals.add_message.connect(self._add_bubble)
@@ -388,13 +436,13 @@ class JanuWindow(QMainWindow):
     def _setup_tray(self):
         self.tray = QSystemTrayIcon(self)
         pix = QPixmap(32, 32)
-        pix.fill(COLOR_PRIMARY)
+        pix.fill(COLOR_GLOW_BLUE)
         self.tray.setIcon(QIcon(pix))
-        self.tray.setToolTip("JANU AI")
+        self.tray.setToolTip("JANU AI /// Futuristic Assistant")
 
         menu = QMenu()
-        show_action = QAction("Interface", self)
-        quit_action = QAction("Shutdown", self)
+        show_action = QAction("Open JANU AI", self)
+        quit_action = QAction("Exit", self)
         show_action.triggered.connect(self.showNormal)
         quit_action.triggered.connect(QApplication.instance().quit)
         menu.addAction(show_action)
@@ -404,10 +452,13 @@ class JanuWindow(QMainWindow):
         self.tray.activated.connect(self._on_tray_click)
         self.tray.show()
 
-    def _add_welcome_message(self):
+    def _add_welcome_banner(self):
         welcome = (
-            "SYSTEM ONLINE. நான் JANU 🤖\n"
-            "உங்கள் தமிழ் AI Assistant. Queries await."
+            "✨ **Welcome to JANU AI!**\n"
+            "நான் JANU 🤖 உங்கள் தமிழ் AI Assistant.\n\n"
+            "• **RAG System**: `knowledge_docs/` -ல் உள்ள document-களில் இருந்து தகவல்களைத் தேடும்.\n"
+            "• **Personal Secrets**: உங்கள் தனிப்பட்ட விவரங்களைப் பாதுகாப்பாகச் சேமிக்கும்.\n"
+            "• **Voice Trigger**: \"Oi Janu\" என்று சொல்லிக் கட்டளைகள் பெறலாம்!"
         )
         self._add_bubble(welcome, "janu")
 
@@ -419,24 +470,40 @@ class JanuWindow(QMainWindow):
 
     def _set_status(self, text: str):
         self.status_label.setText(f"● {text}")
-        color = COLOR_ACCENT if "Ready" in text else COLOR_PRIMARY.lighter(130)
-        self.status_label.setStyleSheet(f"color: {color.name()};")
+        if "Listening" in text:
+            self.status_label.setStyleSheet(f"color: {COLOR_GLOW_CYAN.name()}; font-weight: bold;")
+        elif "Thinking" in text:
+            self.status_label.setStyleSheet(f"color: {COLOR_GLOW_PURPLE.name()}; font-weight: bold;")
+        else:
+            self.status_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED.name()};")
 
     def _set_listening(self, active: bool):
-        # This is now handled by VoiceActivityWidget, but we keep the hook
-        pass 
+        self.voice_badge.setVisible(active)
 
     def _on_mic_click(self):
         self._mic_active = not self._mic_active
         self.mic_btn.setStyleSheet(self._mic_style(self._mic_active))
+        self.voice_badge.setVisible(self._mic_active)
         self.on_mic_toggle(self._mic_active)
 
     def _on_send_text(self):
         text = self.text_input.text().strip()
-        if not text: return
+        if not text:
+            return
         self.text_input.clear()
         self._add_bubble(text, "user")
         threading.Thread(target=self.on_text_send, args=(text,), daemon=True).start()
+
+    def _on_chip_click(self, label_text: str):
+        if label_text == "Document RAG":
+            self.text_input.setText("janu guide document")
+        elif label_text == "Personal Memory":
+            self.text_input.setText("janu en gmail password sollu")
+        elif label_text == "System Commands":
+            self.text_input.setText("open notepad")
+        else:
+            self.text_input.setText(label_text)
+        self.text_input.setFocus()
 
     def _on_tray_click(self, reason):
         if reason == QSystemTrayIcon.DoubleClick:
@@ -451,39 +518,38 @@ class JanuWindow(QMainWindow):
             return f"""
                 QPushButton {{
                     background: #D32F2F; color: white;
-                    border-radius: 23px; border: 1px solid #F44336;
+                    border-radius: 20px; border: 1px solid #FF5252;
                 }}
-                QPushButton:hover {{ background: #E53935; }}
+                QPushButton:hover {{ background: #FF1744; }}
             """
         return f"""
             QPushButton {{
-                background: {COLOR_BUBBLE_JANU.name()};
-                color: {COLOR_TEXT.darker(120).name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: 23px;
+                background: transparent;
+                color: {COLOR_TEXT_MUTED.name()};
+                border-radius: 20px;
+                border: none;
             }}
-            QPushButton:hover {{ background: {COLOR_BORDER.name()}; color: {COLOR_TEXT.name()}; }}
+            QPushButton:hover {{
+                background: {COLOR_SURFACE_HOVER.name()};
+                color: {COLOR_TEXT_MAIN.name()};
+            }}
         """
 
     def closeEvent(self, event):
         self.hide()
         self.tray.showMessage(
             "JANU AI",
-            "Background process active.",
+            "JANU AI active in background tray.",
             QSystemTrayIcon.Information, 2000
         )
         event.ignore()
+
 
 def create_app(on_mic_toggle, on_text_send):
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("JANU AI")
     app.setQuitOnLastWindowClosed(False)
 
-    try:
-        QFont(FONT_PRIMARY)
-    except Exception:
-        print(f"Warning: Primary font '{FONT_PRIMARY}' not found. Falling back to default.")
-    
     signals = Signals()
     window  = JanuWindow(signals, on_mic_toggle, on_text_send)
     return app, window, signals

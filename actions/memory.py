@@ -38,12 +38,31 @@ def _load_df():
     return pd.DataFrame(columns=["question", "answer"])
 
 
-def _save_df(df):
-    """Save DataFrame to Excel."""
+def _save_df(df) -> bool:
+    """Save DataFrame to database/data.xlsx cleanly."""
     try:
-        df.to_excel(_DB_PATH, index=False, engine="openpyxl")
+        # Ensure question and answer columns
+        df.columns = [c.strip().lower() for c in df.columns]
+        if "question" not in df.columns or "answer" not in df.columns:
+            df["question"] = df.iloc[:, 0] if len(df.columns) > 0 else ""
+            df["answer"] = df.iloc[:, 1] if len(df.columns) > 1 else ""
+
+        path = os.path.abspath(_DB_PATH)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        df.to_excel(path, index=False, engine="openpyxl")
+        print(f"[Memory] ✅ Saved {len(df)} Q&A pairs to data.xlsx.")
+        return True
+    except PermissionError:
+        print(f"[Memory] ⚠️ Cannot save: data.xlsx is currently open in Excel! Close it and try again.")
+        return False
     except Exception as e:
         print(f"[Memory] Save error: {e}")
+        return False
+
+
+from actions.db_search import DBSearch
+
+_db_search = DBSearch()
 
 
 # ------------------------------------------------------------------ #
@@ -52,7 +71,7 @@ def _save_df(df):
 
 def store_memory(key: str, value: str) -> str:
     """
-    Save a fact. Overwrites any previous fact with the same key.
+    Save a fact directly to SQLite database (janu_qa.db).
     Returns a confirmation message.
     """
     key   = key.strip().lower()
@@ -60,31 +79,40 @@ def store_memory(key: str, value: str) -> str:
     if not key or not value:
         return "Enna store pannanum nu solunga!"
 
-    df = _load_df()
-    # Normalize columns
-    df.columns = [c.strip().lower() for c in df.columns]
+    success = _db_search.add_or_update_qa(key, value, category="memory")
 
-    # Check if key exists (update) or append (new)
-    mask = df["question"].astype(str).str.lower().str.strip() == key.lower()
-    
-    if mask.any():
-        df.loc[mask, "answer"] = value
-    else:
-        new_row = pd.DataFrame({"question": [key], "answer": [value]})
-        df = pd.concat([df, new_row], ignore_index=True)
+    # Dual sync to Excel if needed
+    try:
+        df = _load_df()
+        df.columns = [c.strip().lower() for c in df.columns]
+        mask = df["question"].astype(str).str.lower().str.strip() == key.lower()
+        if mask.any():
+            df.loc[mask, "answer"] = value
+        else:
+            new_row = pd.DataFrame({"question": [key], "answer": [value]})
+            df = pd.concat([df, new_row], ignore_index=True)
+        _save_df(df)
+    except Exception:
+        pass
 
-    _save_df(df)
-    return f'Saved to Excel! "{key}" = "{value}"'
+    if success:
+        return f'Saved to SQLite Database! "{key}" = "{value}"'
+    return f'Memory updated: "{key}" = "{value}"'
 
 
 def recall_memory(key: str):
     """
-    Retrieve a stored fact by key.
+    Retrieve a stored fact by key from SQLite database.
     Returns the value string, or None if not found.
     """
     key = key.strip().lower()
     if not key:
         return None
+
+    # Search in SQLite Database first
+    ans = _db_search.search(key)
+    if ans:
+        return ans
 
     df = _load_df()
     df.columns = [c.strip().lower() for c in df.columns]

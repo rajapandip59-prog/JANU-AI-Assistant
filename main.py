@@ -7,6 +7,8 @@ Wires all modules together:
 import sys
 import os
 import threading
+import warnings
+warnings.filterwarnings("ignore")
 from functools import lru_cache
 from datetime import datetime
 
@@ -35,6 +37,9 @@ from actions.ai_handler   import ask_ai
 from actions.memory       import store_memory, recall_memory, update_memory, parse_store, parse_update, parse_recall
 from actions.web_search   import web_search, format_search_result
 from actions.system_ops   import open_app, find_file
+from actions.admin_ops    import verify_admin_code, open_database_excel, load_admin_config
+from actions.rag_engine    import RAGEngine
+from actions.personal_data import store_personal, get_personal, parse_personal_store, parse_personal_recall
 
 
 # ------------------------------------------------------------------ #
@@ -56,6 +61,7 @@ class JanuEngine:
         self.formatter  = ResponseGenerator()
         self.tts        = get_tts()   # shared singleton queue-based TTS
         self.excel      = ExcelSearch()
+        self.rag        = RAGEngine()
 
         # Wake word detector – listens continuously in background
         self.wake       = WakeWordDetector(
@@ -67,8 +73,12 @@ class JanuEngine:
         self.reminder_daemon = ReminderDaemon(on_remind=self._on_reminder_fire)
 
         # State flags
-        self._mic_enabled    = False
-        self._processing     = False
+        self._mic_enabled            = False
+        self._processing             = False
+        self._awaiting_admin_code    = False
+        self._awaiting_personal_code = False
+        self._pending_personal_key   = None
+        self._pending_personal_val   = None
 
     # ------------------------------------------------------------------ #
     #  Public API (called by UI)                                           #
@@ -149,12 +159,68 @@ class JanuEngine:
         self.signals.set_status.emit("● Thinking…")
 
         try:
+            # Check if awaiting admin secret confirmation code
+            if self._awaiting_admin_code:
+                self._awaiting_admin_code = False
+                if verify_admin_code(text):
+                    msg = open_database_sqlite()
+                    self._dual_output(f"Opening SQLite database file, Boss! 📁")
+                else:
+                    self._dual_output("Invalid confirmation code, Boss! Access denied. ❌")
+                return
+
+            # Check if awaiting personal data recall confirmation code
+            if self._awaiting_personal_code:
+                self._awaiting_personal_code = False
+                key = self._pending_personal_key
+                val = self._pending_personal_val
+                self._pending_personal_key = None
+                self._pending_personal_val = None
+
+                if verify_admin_code(text):
+                    self._dual_output(f"Boss itha unga {key} : {val}")
+                else:
+                    self._dual_output("Invalid confirmation code, Boss! Access denied. ❌")
+                return
+
+            # --- Check for Personal Data Store Command ---
+            p_store = parse_personal_store(text)
+            if p_store:
+                key, val = p_store
+                msg = store_personal(key, val)
+                self._dual_output(msg)
+                return
+
+            # --- Check for Personal Data Recall Command ---
+            p_recall_key = parse_personal_recall(text)
+            if p_recall_key:
+                found_key, found_val = get_personal(p_recall_key)
+                if found_key and found_val:
+                    self._awaiting_personal_code = True
+                    self._pending_personal_key  = found_key
+                    self._pending_personal_val  = found_val
+                    cfg = load_admin_config()
+                    prompt_msg = cfg.get("confirmation_prompt", "Boss confirmation code")
+                    self._dual_output(prompt_msg)
+                    return
+                elif "password" in text.lower() or "dob" in text.lower() or "personal" in text.lower():
+                    self._dual_output(f"Boss, '{p_recall_key}' உங்கள் personal file-ல் இல்லை! 😔")
+                    return
+
             # 1. Detect intent
             result   = self.intent.detect(text)
             intent   = result.intent
             entities = result.extracted
 
             print(f"[JANU] Intent: {intent} | Text: {text}")
+
+            # --- Admin Open DBSQ command ---
+            if intent in (Intent.ADMIN_OPEN_DBSQ, Intent.ADMIN_OPEN_DBE):
+                self._awaiting_admin_code = True
+                cfg = load_admin_config()
+                prompt_msg = cfg.get("confirmation_prompt", "Boss confirmation code")
+                self._dual_output(prompt_msg)
+                return
 
             # --- Shutdown: speak farewell then quit ---
             if intent == Intent.SHUTDOWN:
@@ -273,7 +339,14 @@ class JanuEngine:
             print(f"[JANU] Excel hit.")
             return excel_answer
 
-        # --- Priority 8: OpenAI AI Handler ---
+        # --- Priority 8.5: Document RAG Search (knowledge_docs) ---
+        if intent == Intent.RAG_QUERY or intent in (Intent.KNOWLEDGE, Intent.AI_QUERY, Intent.UNKNOWN):
+            rag_answer = self.rag.query(text)
+            if rag_answer:
+                print(f"[JANU] RAG Document hit.")
+                return rag_answer
+
+        # --- Priority 9: OpenAI AI Handler ---
         if intent in (Intent.KNOWLEDGE, Intent.AI_QUERY, Intent.UNKNOWN):
             ai_answer = ask_ai(text)
             if ai_answer:
@@ -289,9 +362,8 @@ class JanuEngine:
         # --- No answer found ---
         return ""
 
-    @lru_cache(maxsize=512)
     def _cached_excel_search(self, query: str) -> str | None:
-        """LRU-cached Excel search — repeated questions return instantly."""
+        """Excel search with instant hot-reload support on manual data.xlsx edits."""
         return self.excel.search(query)
 
     # ------------------------------------------------------------------ #
